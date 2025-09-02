@@ -17,8 +17,14 @@ class ResidualBlock(layers.Layer):
     ->  BatchNormalization          # 5.批归一化
     ->  add([inputs, x])            # 6.残差链接
     """
+
     def __init__(self, filters, kernel_size=3, strides=1):
         super().__init__()
+        # 保存参数为实例变量（用于get_config）
+        self.filters = filters
+        self.kernel_size = kernel_size
+        self.strides = strides
+
         self.conv1 = layers.Conv2D(filters, kernel_size, strides, padding='same')
         self.bn1 = layers.BatchNormalization()
         self.relu = layers.ReLU()
@@ -33,6 +39,16 @@ class ResidualBlock(layers.Layer):
         x = self.conv2(x)
         x = self.bn2(x)
         return self.add([inputs, x])
+
+    # 添加get_config方法，用于模型保存和加载
+    def get_config(self):
+        config = super().get_config()
+        config.update({
+            "filters": self.filters,
+            "kernel_size": self.kernel_size,
+            "strides": self.strides,
+        })
+        return config
 
 # 构建条件生成器
 def build_generator(latent_dim=100):
@@ -203,20 +219,22 @@ def train_gan():
     # 准备数据
     dataset = prepare_data()
 
-    # 训练
+    # 训练过程中保存最佳权重
     history = gan.fit(
         dataset,
-        epochs=50,
+        epochs=epochs,
         callbacks=[
             tf.keras.callbacks.ModelCheckpoint(
                 "cgan_mnist.keras",
                 save_weights_only=True,
-                save_best_only=True
+                save_best_only=True,
+                monitor='d_loss',  # 改为监控判别器的训练损失
+                mode='min'  # 损失越小越好（因为是监控d_loss）
             )
         ]
     )
 
-    return gan, history
+    return gan, history, generator, discriminator
 
 
 # 7. 生成数字图片
@@ -240,8 +258,12 @@ def generate_digits(generator, num_examples=10):
 
 # 主程序
 if __name__ == "__main__":
-    # 训练模型
-    gan, history = train_gan()
+    # 训练模型（获取生成器和判别器）
+    gan, history, generator, discriminator = train_gan()
+
+    # 分别保存生成器和判别器（包含结构和权重）
+    generator.save('generator.keras')           # 保存生成器
+    discriminator.save('discriminator.keras')   # 保存判别器
 
     # 生成示例图片
     generate_digits(gan.generator)
